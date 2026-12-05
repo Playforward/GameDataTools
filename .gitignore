@@ -1,0 +1,23 @@
+# Your own game files, extracted data and keys stay out of the repo.
+work/
+*.elf
+*.self
+*.BIN
+*.sprx
+*.pkg
+*.sdat
+*.edat
+*.psarc
+*.Arch01
+*.gamedb
+*.wld
+*.wldsrvr
+*.clv
+*.zrb
+*.iso
+*.soup
+*.bbmap
+*keys*.txt
+*klic*.txt
+__pycache__/
+*.pyc
