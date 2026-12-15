@@ -10,6 +10,8 @@
 The level's files come out of the LTAR archives (tools/ltar.py); the title update (TitleUpdate/LayerTU01.Arch01)
 holds every map and wins over the base archives. <level>.wldsrvr must sit next to <level>.wld.
 
+PC files have the same layout, little-endian; the PS3 ones are big-endian, so their magics read backwards.
+
 <level>.wld, big-endian, magic 'PDLW' (WLDP), version 0x81:
   0x08  world bounds: 6 f32, then 3 f32, then 6 f32 (centimetres)
   0x44  u32 bit count, then that many bits rounded up to bytes
@@ -48,22 +50,23 @@ import numpy as np
 class World:
     def __init__(self, path):
         b = open(path, 'rb').read()
-        assert b[:4] == b'PDLW', f'{path}: not a Siren world (magic {b[:4]!r})'
-        self.version = struct.unpack('>I', b[4:8])[0]
-        self.bounds = struct.unpack('>6f', b[8:0x20])
-        bits = struct.unpack('>I', b[0x44:0x48])[0]
+        e = self.endian = {b'PDLW': '>', b'WLDP': '<'}.get(b[:4])  # PS3 big-endian, PC little-endian
+        assert e, f'{path}: not a Siren world (magic {b[:4]!r})'
+        self.version = struct.unpack(e + 'I', b[4:8])[0]
+        self.bounds = struct.unpack(e + '6f', b[8:0x20])
+        bits = struct.unpack(e + 'I', b[0x44:0x48])[0]
         o = 0x48 + (bits + 7) // 8
         (self.name_count, table_size, plane_count, wm_count, self.total_nodes, self.total_points,
-         self.total_refs, self.total_polys, extra, _) = struct.unpack('>10I', b[o:o + 40])
+         self.total_refs, self.total_polys, extra, _) = struct.unpack(e + '10I', b[o:o + 40])
         o += 40
         self.names = [n.decode('latin1') for n in b[o:o + table_size].split(b'\0') if n]
         o += table_size + 8 * self.name_count + 4 * (extra - 1)  # extra - 1 u32s of unknown use
-        self.normals = np.frombuffer(b[o:o + 12 * plane_count], dtype='>f4').reshape(-1, 3)
+        self.normals = np.frombuffer(b[o:o + 12 * plane_count], dtype=e + 'f4').reshape(-1, 3)
         o += 12 * plane_count
         self.models = []
         for _ in range(wm_count):
-            flags, points, polys, refs, nodes = struct.unpack('>5I', b[o:o + 20])
-            extent = struct.unpack('>6f', b[o + 20:o + 44])
+            flags, points, polys, refs, nodes = struct.unpack(e + '5I', b[o:o + 20])
+            extent = struct.unpack(e + '6f', b[o + 20:o + 44])
             o += 44
             counts = np.frombuffer(b[o:o + polys], dtype=np.uint8)
             if int(counts.sum()) != refs:
@@ -71,29 +74,29 @@ class World:
             o += polys
             poly_at = o
             o += 12 * polys + 4 * refs + 8 * nodes
-            pts = np.frombuffer(b[o:o + 12 * points], dtype='>f4').reshape(-1, 3)
+            pts = np.frombuffer(b[o:o + 12 * points], dtype=e + 'f4').reshape(-1, 3)
             o += 12 * points
             self.models.append({'flags': flags, 'points': pts, 'polys': polys, 'nodes': nodes, 'extent': extent,
                                 'counts': counts, 'poly_at': poly_at})
         self.models_end = o
-        self.mesh_at, self.vertices, self.triangles = self._physics_mesh(b, o)
+        self.mesh_at, self.vertices, self.triangles = self._physics_mesh(b, o, e)
 
     @staticmethod
-    def _physics_mesh(b, start):
+    def _physics_mesh(b, start, e):
         """The collision mesh follows the world models after a short header whose layout is not known;
         it is found as the first vertex/index block that checks out (finite metres, every index in range)."""
         for o in range(start, min(len(b) - 8, start + 0x10000), 4 if start % 4 == 0 else 1):
-            nv, ni = struct.unpack('>II', b[o:o + 8])
+            nv, ni = struct.unpack(e + 'II', b[o:o + 8])
             if not (3 <= nv < 1 << 22 and 3 <= ni < 1 << 24 and ni % 3 == 0):
                 continue
             width = 2 if nv <= 0xFFFF else 4  # indices are u16 when they fit
             end = o + 8 + 12 * nv + width * ni
             if end > len(b):
                 continue
-            v = np.frombuffer(b[o + 8:o + 8 + 12 * nv], dtype='>f4').reshape(-1, 3)
+            v = np.frombuffer(b[o + 8:o + 8 + 12 * nv], dtype=e + 'f4').reshape(-1, 3)
             if not np.isfinite(v).all() or np.abs(v).max() > 1e4:
                 continue
-            idx = np.frombuffer(b[o + 8 + 12 * nv:end], dtype='>u2' if width == 2 else '>u4')
+            idx = np.frombuffer(b[o + 8 + 12 * nv:end], dtype=e + ('u2' if width == 2 else 'u4'))
             if idx.max() >= nv:
                 continue
             return o, v.astype(np.float32), idx.reshape(-1, 3).astype(np.int32)
@@ -102,17 +105,18 @@ class World:
 
 def read_objects(path):
     b = open(path, 'rb').read()
-    assert b[:4] == b'SDLW', f'{path}: not a Siren server world (magic {b[:4]!r})'
-    count = struct.unpack('>I', b[8:12])[0]
+    e = {b'SDLW': '>', b'WLDS': '<'}.get(b[:4])
+    assert e, f'{path}: not a Siren server world (magic {b[:4]!r})'
+    count = struct.unpack(e + 'I', b[8:12])[0]
     o, objects = 12, []
     for _ in range(count):
-        n = struct.unpack('>H', b[o:o + 2])[0]
+        n = struct.unpack(e + 'H', b[o:o + 2])[0]
         cls = b[o + 2:o + 2 + n].decode('latin1')
         o += 2 + n
-        n = struct.unpack('>H', b[o:o + 2])[0]
+        n = struct.unpack(e + 'H', b[o:o + 2])[0]
         name = b[o + 2:o + 2 + n].decode('latin1')
         o += 2 + n
-        record, x, y, z, rx, ry, rz = struct.unpack('>I6f', b[o:o + 28])
+        record, x, y, z, rx, ry, rz = struct.unpack(e + 'I6f', b[o:o + 28])
         o += 28
         objects.append({'class': cls, 'name': name, 'id': len(objects), 'record': record,
                         'pos': (x, y, z), 'rot': (rx, ry, rz)})

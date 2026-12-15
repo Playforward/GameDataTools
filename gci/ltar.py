@@ -4,7 +4,8 @@
   ltar.py <archive>                    file list (size, path)
   ltar.py <archive> <outdir> [regex]   extract files whose path matches
 
-Layout (PS3 build, big-endian; magic 'LTAR' stored as 'PATL'):
+Layout (the PS3 build is big-endian, so its magic 'LTAR' reads as 'PATL';
+the PC build is the same layout, little-endian):
   header 0x30: magic, version(3), name-table size, dir count, file count,
                u32 1, u32 0, u32 0, 16-byte hash
   name table   NUL-terminated names, offsets relative to its start (0x30)
@@ -14,20 +15,24 @@ Layout (PS3 build, big-endian; magic 'LTAR' stored as 'PATL'):
                u32 file count; dir 0 is the root; files are assigned to
                dirs in table order.
 Chunked data: repeated {u32 stored, u32 size, data padded to 4}; a chunk whose
-stored size equals its size is raw, otherwise raw deflate.
+stored size equals its size is raw, otherwise deflate: raw deflate on PS3,
+zlib-wrapped (with its 2-byte header and checksum) on PC.
 """
 import os, re, struct, sys, zlib
 
 
 def read_archive(path):
     f = open(path, 'rb')
-    magic, ver, nts, ndirs, nfiles = struct.unpack('>4sIIII', f.read(20))
-    assert magic == b'PATL' and ver == 3, (magic, ver)
+    head = f.read(20)
+    f.endian = {b'PATL': '>', b'LTAR': '<'}.get(head[:4])
+    assert f.endian, head[:4]
+    magic, ver, nts, ndirs, nfiles = struct.unpack(f.endian + '4sIIII', head)
+    assert ver == 3, ver
     f.seek(0x30)
     names = f.read(nts)
     name = lambda o: names[o:names.index(b'\0', o)].decode('latin-1')
-    files = [struct.unpack('>IQQQI', f.read(32)) for _ in range(nfiles)]
-    dirs = [struct.unpack('>IIII', f.read(16)) for _ in range(ndirs)]
+    files = [struct.unpack(f.endian + 'IQQQI', f.read(32)) for _ in range(nfiles)]
+    dirs = [struct.unpack(f.endian + 'IIII', f.read(16)) for _ in range(ndirs)]
     out, fi = [], 0
     for d in dirs:
         dname = name(d[0]).replace('\\', '/')
@@ -44,10 +49,10 @@ def data(f, off, stored, size, flags):
         return f.read(size)
     buf, got = bytearray(), 0
     while got < size:
-        cs, us = struct.unpack('>II', f.read(8))
+        cs, us = struct.unpack(f.endian + 'II', f.read(8))
         chunk = f.read(cs)
         f.read((-cs) & 3)
-        buf += chunk if cs == us else zlib.decompress(chunk, -15)
+        buf += chunk if cs == us else zlib.decompress(chunk, -15 if f.endian == '>' else 15)
         got += us
     return bytes(buf)
 

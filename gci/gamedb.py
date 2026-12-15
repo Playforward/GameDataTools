@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reads a LithTech Jupiter EX compiled game database (Gotham City Impostors PS3: Siren.gamedb, BDAG v7).
+"""Reads a LithTech Jupiter EX compiled game database (Gotham City Impostors: Siren.gamedb, version 7).
 
     gamedb.py cats    <file.gamedb> [regex]          categories and their record counts
     gamedb.py dump    <file.gamedb> <category regex> [record regex]
@@ -9,7 +9,7 @@
 
 Use the title update's copy (TitleUpdate/LayerTU01.Arch01 database/Siren.gamedb, 1.06) over the base one.
 
-Layout (big-endian), worked out from the file and the EBOOT's reader:
+Layout (big-endian on PS3, magic 'BDAG'; the PC file is the same, little-endian, magic 'GADB'), worked out from the file and the EBOOT's reader:
   header  'BDAG', u32 version 7, u32 ?, u32 ?, u32 string-table size, u32 category count, u32 record count,
           u32 value-word count, u32 attribute-definition count
   0x24    string table: NUL-terminated, 4-byte aligned; strings are referred to by offset
@@ -88,27 +88,28 @@ class GameDb:
     def __init__(self, path, names=()):
         """names: candidate attribute names (an EBOOT's strings, say); the database's own strings are always tried."""
         b = Path(path).read_bytes()
-        assert b[:4] == b'BDAG', f'{path}: not a game database'
-        h = struct.unpack('>9I', b[:36])
+        self.e = {b'BDAG': '>', b'GADB': '<'}.get(b[:4])  # PS3 big-endian, PC little-endian
+        assert self.e, f'{path}: not a game database'
+        h = struct.unpack(self.e + '9I', b[:36])
         assert h[1] == 7, f'version {h[1]}'
         self.strings = b[0x24:0x24 + h[4]]
         o = 0x24 + h[4]
-        self.defs = [struct.unpack('>IBBH', b[o + 8 * i:o + 8 * i + 8]) for i in range(h[8])]
+        self.defs = [struct.unpack(self.e + 'IBBH', b[o + 8 * i:o + 8 * i + 8]) for i in range(h[8])]
         o += 8 * h[8]
-        count = struct.unpack('>I', b[o:o + 4])[0]
+        count = struct.unpack(self.e + 'I', b[o:o + 4])[0]
         o += 4
         assert count == h[5], (count, h[5])
         self.names = known_names(set(names) | strings_in(self.strings))
         self.categories = []
         records = 0
         for _ in range(count):
-            name, nrec, nhash = struct.unpack('>III', b[o:o + 12])
+            name, nrec, nhash = struct.unpack(self.e + 'III', b[o:o + 12])
             o += 12
             cat = {'name': self.string(name), 'records': []}
             if name_hash(cat['name']) != nhash:
                 raise ValueError(f'category {cat["name"]!r}: hash mismatch')
             for _ in range(nrec):
-                rname, nwords, nattr, first, rhash = struct.unpack('>5I', b[o:o + 20])
+                rname, nwords, nattr, first, rhash = struct.unpack(self.e + '5I', b[o:o + 20])
                 o += 20
                 words = b[o:o + 4 * nwords]
                 o += 4 * nwords
@@ -136,22 +137,22 @@ class GameDb:
                 if t == 1:
                     # Bools are bits, LSB first, in the record's leading words; their index is a bit number.
                     i = at + k
-                    word = struct.unpack('>I', rec['words'][4 * (i // 32):4 * (i // 32) + 4])[0]
+                    word = struct.unpack(self.e + 'I', rec['words'][4 * (i // 32):4 * (i // 32) + 4])[0]
                     vals.append(bool((word >> (i % 32)) & 1))
                     continue
                 raw = rec['words'][4 * (at + k):4 * (at + k + 1)]
                 if t == 2:
-                    vals.append(round(struct.unpack('>f', raw)[0], 6))
+                    vals.append(round(struct.unpack(self.e + 'f', raw)[0], 6))
                 elif t in VECTOR:
-                    off = struct.unpack('>I', raw)[0]
-                    vals.append([round(x, 6) for x in struct.unpack(f'>{VECTOR[t]}f', self.strings[off:off + 4 * VECTOR[t]])])
+                    off = struct.unpack(self.e + 'I', raw)[0]
+                    vals.append([round(x, 6) for x in struct.unpack(f'{self.e}{VECTOR[t]}f', self.strings[off:off + 4 * VECTOR[t]])])
                 elif t == 4:
-                    vals.append(self.string(struct.unpack('>I', raw)[0]))
+                    vals.append(self.string(struct.unpack(self.e + 'I', raw)[0]))
                 elif t == 9:
-                    v = struct.unpack('>I', raw)[0]
+                    v = struct.unpack(self.e + 'I', raw)[0]
                     vals.append(self.link(v))
                 else:
-                    vals.append(struct.unpack('>i', raw)[0])
+                    vals.append(struct.unpack(self.e + 'i', raw)[0])
             out[self.attr_name(nh)] = vals[0] if n == 1 else vals
         return out
 

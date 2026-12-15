@@ -6,11 +6,17 @@ These tools read Gotham City Impostors (NPUB30252), a LithTech Jupiter EX
 database. Where the same file is in both, it wins over the base `Layer0N`
 archives.
 
+`ltar.py`, `wld.py` and `gamedb.py` also read the PC version's files (the
+Steam free-to-play release, appid 206210). The PC files have the same
+layouts, but little-endian, and the PC archives compress with zlib instead
+of raw deflate. The PC levels carry more collision detail than the PS3
+ones, so export PS3 maps from the PS3 files.
+
 | Tool | Reads | Writes |
 |---|---|---|
 | `ltar.py` | `.Arch01` archives (LTAR v3) | the file list, or the extracted files |
 | `wld.py` | a level's `.wld` (collision) and `.wldsrvr` (placed objects) | a BotBrain triangle soup and points file |
-| `gamedb.py` | `database/Siren.gamedb` (BDAG v7) | categories, records, or everything as JSON |
+| `gamedb.py` | `database/Siren.gamedb` (version 7) | categories, records, or everything as JSON |
 | `sandboxprofile.py` | `Siren.gamedb` | a BotBrain sandbox profile: bodies, guns, movement and respawn |
 | `edat.py`, `findklic.py` | the `USRDIR/*.edat` config files | decrypted files (none of the tools above need them) |
 
@@ -55,7 +61,9 @@ to match the hashes against:
 - extra name lists given with `--names <file>`.
 
 With `--elf`, most attributes get their names. Any that don't stay as
-`#<hash>`. To decrypt the EBOOT, use RPCS3's *Utilities > Decrypt PS3
+`#<hash>`. `--elf` takes any binary and can be given more than once. The
+PC version's `Engine.exe` and `Game/*.dll` name a few dozen more than the
+PS3 EBOOT alone (on 1.06, 351 left unnamed instead of 408). To decrypt the EBOOT, use RPCS3's *Utilities > Decrypt PS3
 Binaries* or `mag/unself.py`.
 
 ## Sandbox profile
