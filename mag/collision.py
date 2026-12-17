@@ -233,7 +233,9 @@ def instance_matrix(inst):
         r[i, i], r[i, j], r[j, i], r[j, j] = c, -s, s, c
         return r
     m = np.eye(4)
-    scale = inst.get('Scale', 1.0) * np.array([inst.get('ScaleX', 1.0), inst.get('ScaleY', 1.0), inst.get('ScaleZ', 1.0)])
+    # .clv stores the uniform scale in both Scale and ScaleX/Y/Z (verified against stored 4x4 physics matrices).
+    s = inst.get('Scale', 1.0)
+    scale = np.array([inst.get('ScaleX', s), inst.get('ScaleY', s), inst.get('ScaleZ', s)])
     m[:3, :3] = rot('z', inst.get('RotateZ', 0.0)) @ rot('y', inst.get('RotateY', 0.0)) @ rot('x', inst.get('RotateX', 0.0)) * scale
     m[:3, 3] = [inst.get('TranslateX', 0.0), inst.get('TranslateY', 0.0), inst.get('TranslateZ', 0.0)]
     return m

@@ -85,8 +85,8 @@ def patches(hdd):
 
 
 def extract(level, disc, hdd, levels_dir):
-    # globaldata.zrb holds the objectives' sequences, which place the objective structures.
-    wanted = rf'{level}/({level}\.clv|resource_blocks/(physics|globaldata)\.zrb)$'
+    # globaldata.zrb holds objective sequences and GeometryDecorator spheres; headers.zrb + loadblock_*.zrb hold foliage.
+    wanted = rf'{level}/({level}\.clv|resource_blocks/(physics|globaldata|headers|loadblock_[^/]+)\.zrb)$'
     sources = [os.path.join(disc, 'run/mag/ps3/levels', level + '.psarc'),
                os.path.join(hdd, 'run/mag/ps3/levels', level + '.psarc')]
     archives = [s for s in sources if os.path.isfile(s)]
@@ -109,6 +109,7 @@ def main():
     ap.add_argument('--data', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--sandbox', type=int, default=0)
+    ap.add_argument('--no-build', action='store_true')
     ap.add_argument('levels', nargs='*')
     a = ap.parse_args()
     global DATA
@@ -123,7 +124,8 @@ def main():
     for d in (levels_dir, work, maps):
         os.makedirs(d, exist_ok=True)
     botbrain = os.path.abspath(a.botbrain)
-    dotnet = lambda project, *args: ['dotnet', 'run', '--project', os.path.join(botbrain, project), '-c', 'Release', '--', *args]
+    nb = ['--no-build'] if a.no_build else []
+    dotnet = lambda project, *args: ['dotnet', 'run', '--project', os.path.join(botbrain, project), '-c', 'Release', *nb, '--', *args]
 
     for level in a.levels or LEVELS:
         kind, radius = LEVELS[level]
@@ -154,8 +156,12 @@ def main():
         # The level's own play areas (each side's boundary): out of bounds is no ground for bots (2026-12-05).
         bounds = os.path.join(work, level + '.bounds.json')
         py('boundaries.py', folder, os.path.join(DATA, 'mag-level-objects.json'), bounds)
+        concealment = os.path.join(work, level + '.concealment.json')
+        said_fol = py('foliage.py', folder, concealment)
+        has_foliage = ': 0 foliage volumes' not in said_fol and os.path.isfile(concealment)
         build = dotnet('BotBrain.MapTool', 'build', soup, soup + '.points.json', maps, '--radius', str(radius), '--max-drop', '5.5', '--bounds', bounds,
-                       *(['--objectives', objectives] if objectives else []))
+                       *(['--objectives', objectives] if objectives else []),
+                       *(['--concealment', concealment] if has_foliage else []))
         said = run(build, log=os.path.join(maps, level + '.build.log'))
         package = sorted((f for f in os.listdir(maps) if f.startswith(level + '-') and f.endswith('.bbmap')),
                          key=lambda f: os.path.getmtime(os.path.join(maps, f)))[-1]

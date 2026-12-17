@@ -150,14 +150,19 @@ The data files are inside archives on the disc (`PS3_GAME/USRDIR/run/mag/ps3/`):
   server loads from its `Bots.MapDirectory`). For 2.12, extract the level
   from the disc's `levels/<level>.psarc` and then the patch archive
   `patch_r000000_445230.psarc` over it.
+- `foliage.py <level dir> <out.concealment.json> [--no-grass] [--include-trees]`
+  exports ground-level static bushes/low palms (`headers.zrb` + `.clv` shaders)
+  and standing `DecoratorResource` tall-grass clumps (`globaldata.zrb` +
+  `loadblock_*.zrb`) aggregated into 4 m × 4 m cells for `BotBrain.MapTool build --concealment`
+  (`foliage.py stats <level dir>` prints counts without writing).
 - `build_maps.py --disc <disc USRDIR> --hdd <installed USRDIR> --botbrain <BotBrain checkout>
-  --data <tables dir> --out <dir> [--sandbox SECONDS] [level ...]` does all of
+  --data <tables dir> --out <dir> [--sandbox SECONDS] [--no-build] [level ...]` does all of
   the above for every MAG level in one go: it extracts each level from the
   disc, the installed game and the patches (newest wins), exports the soup
   with the objective structures, cuts it to the sides' play areas
-  (`boundaries.py`), builds the map package with BotBrain's map tool
-  (`--max-drop 5.5`, MAG's no-fall-damage height), and writes each level's
-  objectives and vehicles files and a picture to check. `--data` is the
+  (`boundaries.py`), exports non-solid ground foliage (`foliage.py`), builds the
+  map package with BotBrain's map tool (`--max-drop 5.5`, MAG's no-fall-damage height),
+  and writes each level's objectives and vehicles files and a picture to check. `--data` is the
   folder of tables from section 5 (`mag-level-objects.json`,
   `mag-spawn-points.json`, `mag-objectives.json`, `v212/...`). With
   `--sandbox 180` it also plays and records a sandbox match on each.

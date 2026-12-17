@@ -16,8 +16,9 @@ PC files have the same layout, little-endian; the PS3 ones are big-endian, so th
   0x08  world bounds: 6 f32, then 3 f32, then 6 f32 (centimetres)
   0x44  u32 bit count, then that many bits rounded up to bytes
   then  u32 name count, u32 name-table size, u32 plane count, u32 BSP world-model count,
-        u32 total nodes, u32 total points, u32 total vertex references, u32 total polygons, u32 n, u32
-        name table (NUL-separated), name count x (u32, u32), (n - 1) x u32 (unknown; n is 1 on most maps)
+        u32 total nodes, u32 total points, u32 total vertex references, u32 total polygons, u32 extra,
+        extra x u32 (unknown; extra is 1 on most maps),
+        name table (NUL-separated), name count x (u32 string offset, u32 world-model index)
         plane normals: plane count x 3 f32
         BSP world models, each: u32 flags, u32 points, u32 polygons, u32 vertex refs, u32 nodes,
           6 f32 (half-size, centre), one u8 vertex count per polygon,
@@ -57,10 +58,18 @@ class World:
         bits = struct.unpack(e + 'I', b[0x44:0x48])[0]
         o = 0x48 + (bits + 7) // 8
         (self.name_count, table_size, plane_count, wm_count, self.total_nodes, self.total_points,
-         self.total_refs, self.total_polys, extra, _) = struct.unpack(e + '10I', b[o:o + 40])
-        o += 40
-        self.names = [n.decode('latin1') for n in b[o:o + table_size].split(b'\0') if n]
-        o += table_size + 8 * self.name_count + 4 * (extra - 1)  # extra - 1 u32s of unknown use
+         self.total_refs, self.total_polys, extra) = struct.unpack(e + '9I', b[o:o + 36])
+        o += 36 + 4 * extra  # extra u32s of unknown use before the name table
+        name_blob = b[o:o + table_size]
+        self.names = [n.decode('latin1') for n in name_blob.split(b'\0') if n]
+        o_pairs = o + table_size
+        self.name_to_model = {}
+        for i in range(self.name_count):
+            str_off, wm_idx = struct.unpack_from(e + 'II', b, o_pairs + 8 * i)
+            nul = name_blob.find(b'\0', str_off)
+            nm = name_blob[str_off:nul if nul != -1 else len(name_blob)].decode('latin1')
+            self.name_to_model[nm] = wm_idx
+        o = o_pairs + 8 * self.name_count
         self.normals = np.frombuffer(b[o:o + 12 * plane_count], dtype=e + 'f4').reshape(-1, 3)
         o += 12 * plane_count
         self.models = []
