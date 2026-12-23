@@ -20,4 +20,8 @@ work/
 *keys*.txt
 *klic*.txt
 __pycache__/
+bin/
+obj/
+.botbrain/
+.botbrain.new/
 *.pyc

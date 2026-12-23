@@ -5,10 +5,11 @@
     wld.py soup <level.wld> <out prefix> [--mode TDM]
                                                 <prefix>.soup: the collision mesh as a BotBrain triangle soup
                                                 <prefix>.points.json: spawn and interest points
-    BotBrain:  dotnet run --project BotBrain.MapTool -c Release -- build <prefix>.soup <prefix>.points.json maps/
+    BotBrain:  dotnet run --project maptool/BotBrain.MapTool -c Release -- build <prefix>.soup <prefix>.points.json maps/
 
 The level's files come out of the LTAR archives (tools/ltar.py); the title update (TitleUpdate/LayerTU01.Arch01)
-holds every map and wins over the base archives. <level>.wldsrvr must sit next to <level>.wld.
+holds every map and wins over the base archives. <level>.wldsrvr must sit next to <level>.wld. With
+<level>.gamedb there too, points.json also gets "launch_pads": the level's JumpVolumes (trampolines, skate ramps).
 
 PC files have the same layout, little-endian; the PS3 ones are big-endian, so their magics read backwards.
 
@@ -41,6 +42,7 @@ Axes: the game is y-up in centimetres (physics in metres). BotBrain is z-up in m
 brain x = game X, brain y = game Z, brain z = game Y (the same swap as MAG).
 """
 import json
+import os
 import re
 import struct
 import sys
@@ -171,6 +173,26 @@ def points(objects, mode):
     return out + other
 
 
+def launch_pads(objects, gamedb_path):
+    """The level's JumpVolumes (trampolines, skate ramps) with their properties from <level>.gamedb (ObjectDB, record =
+    the object's record): position (brain axes, m), rotation (radians, as stored), Dims (cm, as stored: [guess] half
+    extents), LaunchVector (as stored; units not known yet [guess]: measure a bounce live) and JumpFX."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gamedb
+    db = gamedb.GameDb(gamedb_path)
+    recs = next(c for c in db.categories if c['name'] == 'ObjectDB')['records']
+    out = []
+    for o in objects:
+        if o['class'] != 'JumpVolume':
+            continue
+        v = db.values(recs[o['record']])
+        x, y, z = brain(o['pos'], 0.01)
+        out.append({'id': o['id'], 'name': o['name'], 'x': x, 'y': y, 'z': z, 'rot': [round(r, 6) for r in o['rot']],
+                    'dims': v.get('Dims'), 'launch_vector': v.get('LaunchVector'), 'fx': v.get('JumpFX'),
+                    'record': o['record']})
+    return out
+
+
 def main():
     if len(sys.argv) < 3 or sys.argv[1] not in ('info', 'soup'):
         print(__doc__)
@@ -205,8 +227,12 @@ def main():
         f.write(w.triangles.astype('<i4').tobytes())
     level = re.sub(r'\.wld$', '', path.replace('\\', '/').split('/')[-1])
     pts = points(objects, mode)
+    out = {'level': f'gci_{level}_{mode.lower()}', 'points': pts}
+    gdb = re.sub(r'\.wld$', '.gamedb', path)
+    if os.path.exists(gdb):
+        out['launch_pads'] = launch_pads(objects, gdb)
     with open(prefix + '.points.json', 'w') as f:
-        json.dump({'level': f'gci_{level}_{mode.lower()}', 'points': pts}, f, indent=1)
+        json.dump(out, f, indent=1)
     spawns = [p for p in pts if p['kind'] == 'spawn']
     print(f'{level}: {len(w.triangles)} triangles; mode {mode}: {len(spawns)} spawns '
           f'(team 0: {sum(p["team"] == 0 for p in spawns)}, team 1: {sum(p["team"] == 1 for p in spawns)}), '

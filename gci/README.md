@@ -12,12 +12,24 @@ layouts, but little-endian, and the PC archives compress with zlib instead
 of raw deflate. The PC levels carry more collision detail than the PS3
 ones, so export PS3 maps from the PS3 files.
 
+For the bots' maps and profile, one command does it all:
+
+```bash
+python3 gci/build_maps.py ~/.config/rpcs3/dev_hdd0/game/NPUB30252/USRDIR --out gci-out
+```
+
+The rest of this page is the separate steps.
+
 | Tool | Reads | Writes |
 |---|---|---|
 | `ltar.py` | `.Arch01` archives (LTAR v3) | the file list, or the extracted files |
 | `wld.py` | a level's `.wld` (collision) and `.wldsrvr` (placed objects) | a BotBrain triangle soup and points file |
 | `gamedb.py` | `database/Siren.gamedb` (version 7) | categories, records, or everything as JSON |
 | `sandboxprofile.py` | `Siren.gamedb` | a BotBrain sandbox profile: bodies, guns, movement and respawn |
+| `weapontable.py` | `Siren.gamedb` | BotAgent's `weapons.json`: weapon numbers, loadout slots and ammunition |
+| `supplypoints.py` | the levels' `.wldsrvr` and `.gamedb` | BotAgent's `supply.json`: where the care stations stand |
+| `bodytables.py` | the archives | BotAgent's `body.json`: player animations and weapon spread |
+| `launchlinks.py` | `wld.py`'s output and BotAgent's `game.json` | launch pad links for the map, and BotAgent's `pads/*.json` |
 | `edat.py`, `findklic.py` | the `USRDIR/*.edat` config files | decrypted files (none of the tools above need them) |
 
 ## Getting the files
@@ -38,7 +50,7 @@ Some levels' `.wldsrvr` files are only in a base archive (`Layer04`). If
 ```bash
 python3 gci/wld.py info work/tu/worlds/retail01/acechemical.wld
 python3 gci/wld.py soup work/tu/worlds/retail01/acechemical.wld work/acechemical --mode TDM
-dotnet run --project BotBrain.MapTool -c Release -- build work/acechemical.soup work/acechemical.points.json maps/
+dotnet run --project maptool/BotBrain.MapTool -c Release -- build work/acechemical.soup work/acechemical.points.json maps/
 ```
 
 `--mode` chooses the spawn points for a mode: `TDM`, `PW` or `DD`. If a

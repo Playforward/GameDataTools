@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The map format and the walking rules are the brain's own library. It is used from a BotBrain
+         folder beside this repository, or from the copy that maptool.py downloads. -->
+    <BotBrainFolder Condition="Exists('$(MSBuildThisFileDirectory)../../../BotBrain/BotBrain.Maps')">$(MSBuildThisFileDirectory)../../../BotBrain</BotBrainFolder>
+    <BotBrainFolder Condition="'$(BotBrainFolder)' == ''">$(MSBuildThisFileDirectory)../.botbrain</BotBrainFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BotBrain.Tests" />
+    <InternalsVisibleTo Include="Plugin.MagGameServer.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(BotBrainFolder)/BotBrain.Maps/BotBrain.Maps.csproj" />
+    <!-- Building navigation meshes (NavMeshBuild.cs): offline only, never shipped with the brain. zlib licence. -->
+    <PackageReference Include="DotRecast.Recast" Version="2026.3.1" />
+    <PackageReference Include="DotRecast.Recast.Toolset" Version="2026.3.1" />
+  </ItemGroup>
+</Project>

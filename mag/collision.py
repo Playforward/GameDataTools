@@ -200,6 +200,66 @@ SEQUENCE_TYPE = 0xF27E3DFF
 CREATE = 'AnimObjectCreationEventDef'
 # ObjectiveInitialActiveState (magenums.py) -> the state whose sequence the objective starts in.
 INITIAL_STATE = {0: 'Deactivated', 1: 'Completed', 2: 'Inactive', 3: 'Locked', 4: 'Neutral'}
+BARRIER_SUBTYPES = {4: 'Bridge', 5: 'Fortification', 7: 'Gate'}
+
+
+def barrier_obb_and_mesh(inst_matrix, shapes, res, is_bridge):
+    """Computes BotBrain-axes OBB (x, y, z, half_x, half_y, half_z, yaw) and optional triangle mesh."""
+    verts_list, tris_list, first = [], [], 0
+    for name, m in shapes:
+        part = main_part(res[name])
+        if len(part.triangles) == 0:
+            continue
+        v_mag = part.vertices.astype(np.float64) @ m[:3, :3].T + m[:3, 3]
+        v_bb = v_mag[:, [0, 2, 1]]  # MAG (X, Y, Z) -> BotBrain (X, Z, Y)
+        verts_list.append(v_bb)
+        tris_list.append(part.triangles + first)
+        first += len(v_bb)
+    if not verts_list:
+        return None
+    v_all = np.concatenate(verts_list)
+    t_all = np.concatenate(tris_list).astype(np.int32)
+
+    ux = np.array([inst_matrix[0, 0], inst_matrix[2, 0]], dtype=np.float64)
+    norm = float(np.linalg.norm(ux))
+    if norm > 1e-6:
+        ux /= norm
+    else:
+        ux = np.array([1.0, 0.0], dtype=np.float64)
+    uy = np.array([-ux[1], ux[0]], dtype=np.float64)
+    yaw = float(np.arctan2(ux[1], ux[0]))
+
+    xy = v_all[:, :2]
+    lx = xy @ ux
+    ly = xy @ uy
+    min_lx, max_lx = float(lx.min()), float(lx.max())
+    min_ly, max_ly = float(ly.min()), float(ly.max())
+    min_z, max_z = float(v_all[:, 2].min()), float(v_all[:, 2].max())
+
+    center_xy = 0.5 * (min_lx + max_lx) * ux + 0.5 * (min_ly + max_ly) * uy
+    hx = max(0.5 * (max_lx - min_lx), 0.15)
+    hy = max(0.5 * (max_ly - min_ly), 0.15)
+    hz = max(0.5 * (max_z - min_z), 0.25)
+    if is_bridge:
+        # Leave ~2 m of abutment walkable at each end of the bridge span for repairers.
+        if hx >= hy and hx > 4.0:
+            hx = max(2.0, hx - 2.0)
+        elif hy > hx and hy > 4.0:
+            hy = max(2.0, hy - 2.0)
+
+    return {
+        'obb': {
+            'x': round(float(center_xy[0]), 4),
+            'y': round(float(center_xy[1]), 4),
+            'z': round(0.5 * (min_z + max_z), 4),
+            'half_x': round(hx, 4),
+            'half_y': round(hy, 4),
+            'half_z': round(hz, 4),
+            'yaw': round(yaw, 6),
+        },
+        'vertices': [] if is_bridge else np.round(v_all, 4).tolist(),
+        'triangles': [] if is_bridge else t_all.tolist(),
+    }
 
 
 def sequences(globaldata):
@@ -249,25 +309,60 @@ def state_sequence(props, state):
 
 
 def objective_structures(clv, seqs, res):
-    """([(name hash, 4x4 matrix)] of every objective's initial-state shapes, report lines).
-    The other states' shapes (destroyed, repaired) are reported, not placed."""
+    """([(name hash, 4x4 matrix)] of every objective's static initial-state shapes, report lines,
+    and separated toggleable barrier geometries for Gates/Fortifications/Bridges)."""
     from clv import Level
-    placed, other, owners = [], {}, 0
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from levelobjects import OBJECTIVE_CLASSES
+
+    placed, other, owners, barriers = [], {}, 0, []
+    obj_idx = -1
     for obj in Level(clv).objects():
+        if obj.cls in OBJECTIVE_CLASSES:
+            obj_idx += 1
         if not (obj.cls or '').startswith('Objective') or not obj.props.get('Sequences'):
             continue
         props = obj.props
         initial = INITIAL_STATE.get(props.get('InitialActiveState', 0), 'Deactivated')
         start = state_sequence(props, initial) or state_sequence(props, 'Deactivated') or props['Sequences'][0]
         m = instance_matrix(obj.inst)
+        sub_type_id = props.get('SubType')
+        is_barrier = (
+            obj.cls == 'ObjectiveDemolitionStructuralProperties'
+            and bool(props.get('CanRepair'))
+            and sub_type_id in BARRIER_SUBTYPES
+        )
+        sub_type = BARRIER_SUBTYPES.get(sub_type_id) if is_barrier else None
+        is_bridge = sub_type == 'Bridge'
+
+        barrier_shapes = []
         built = False
         for cls, event in seqs.get(start, []):
             if cls != CREATE or event.get('collision', 0) not in res:
                 continue
             local = np.eye(4)
             local[:3, 3] = event.get('position', [0.0, 0.0, 0.0])
-            placed.append((event['collision'], m @ local))
+            shape = (event['collision'], m @ local)
+            if is_barrier and not is_bridge:
+                # Gates and Fortifications stay out of static .soup so Recast builds walkable floor through them
+                # and runtime NavOverlay + BarrierGeometryMap controls both movement and LOS/bullets.
+                barrier_shapes.append(shape)
+            else:
+                placed.append(shape)
+                if is_bridge:
+                    barrier_shapes.append(shape)
             built = True
+
+        if is_barrier and barrier_shapes and obj_idx >= 0:
+            geom = barrier_obb_and_mesh(m, barrier_shapes, res, is_bridge)
+            if geom is not None:
+                barriers.append({
+                    'id': obj_idx,
+                    'sub_type': sub_type,
+                    'blocks_sight': not is_bridge,
+                    **geom,
+                })
+
         owners += built
         for key in props:
             state = key[:-len('SequenceIndex')]
@@ -275,27 +370,31 @@ def objective_structures(clv, seqs, res):
             for cls, event in seqs.get(s, []) if s != start else []:
                 if cls == CREATE and event.get('collision', 0) in res:
                     other.setdefault(state, set()).add(event['collision'])
-    report = {'objectives with a structure': owners, 'objective shapes placed': len(placed)}
+    report = {
+        'objectives with a structure': owners,
+        'objective shapes placed': len(placed),
+        'barriers separated': len(barriers),
+    }
     built = {name for name, _ in placed}
     for state, names in sorted(other.items()):
         if names - built:
             report['not built (%s)' % state] = ['%08x' % n for n in sorted(names - built)]
-    return placed, report
+    return placed, report, barriers
 
 
-def world(level_dir):
-    """(vertices, triangles, report) for the level: every placed first part, in world space."""
+def world_and_barriers(level_dir):
+    """(vertices, triangles, report, barriers) for the level."""
     level = os.path.basename(os.path.normpath(level_dir))
     res = resources(open(os.path.join(level_dir, 'resource_blocks', 'physics.zrb'), 'rb').read())
     clv = open(os.path.join(level_dir, level + '.clv'), 'rb').read()
     placed = placements(clv, res)
     # Objective structures: placed by their objective's sequences (globaldata.zrb).
-    structures, structure_report = [], {'objective structures': 'no globaldata.zrb: left out'}
+    structures, structure_report, barriers = [], {'objective structures': 'no globaldata.zrb: left out'}, []
     from_sequences = set()
     globaldata = os.path.join(level_dir, 'resource_blocks', 'globaldata.zrb')
     if os.path.isfile(globaldata):
         seqs = sequences(open(globaldata, 'rb').read())
-        structures, structure_report = objective_structures(clv, seqs, res)
+        structures, structure_report, barriers = objective_structures(clv, seqs, res)
         # Shapes only sequences create (other states, debug sequences) are in model space too.
         from_sequences = {event.get('collision') for events in seqs.values() for cls, event in events if cls == CREATE}
     placed += structures
@@ -323,15 +422,21 @@ def world(level_dir):
     }
     report.update(structure_report)
     if not vertices:
-        return np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), report
+        return np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), report, barriers
     v, t = np.concatenate(vertices), np.concatenate(triangles).astype(np.int32)
     report.update(vertices=len(v), triangles=len(t), min=v.min(axis=0).round(1).tolist(), max=v.max(axis=0).round(1).tolist())
+    return v, t, report, barriers
+
+
+def world(level_dir):
+    """(vertices, triangles, report) for the level: every placed first part, in world space."""
+    v, t, report, _ = world_and_barriers(level_dir)
     return v, t, report
 
 
 def main():
     cmd, level_dir = sys.argv[1], sys.argv[2]
-    v, t, report = world(level_dir)
+    v, t, report, barriers = world_and_barriers(level_dir)
     for key, value in report.items():
         print('%-24s %s' % (key, value))
     if cmd == 'obj':
@@ -364,6 +469,10 @@ def main():
         with open(sys.argv[3] + '.points.json', 'w') as f:
             json.dump({'level': level, 'points': points}, f, indent=1)
         print('%-24s %d' % ('points', len(points)))
+        if barriers:
+            with open(sys.argv[3] + '.barriers.json', 'w') as f:
+                json.dump({'level': level, 'barriers': barriers}, f)
+            print('%-24s %d' % ('barriers', len(barriers)))
 
 
 if __name__ == '__main__':

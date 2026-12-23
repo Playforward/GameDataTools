@@ -1,0 +1,22 @@
+{
+  // Online spawn packages for the multiplayer maps (uc2spawnpak.py builds them from the disc into
+  // content/; the server lists them through the level pak list's Supply manifest). Naughty Dog's server delivered each map's
+  // "<map>-multi-pak" level (online spawners, pickups) and changed it without a title update; none survives. The
+  // ways to take spawn points are described at the top of uc2spawnpak.py.
+  // Sources are entries of the disc's build/main/pak22.psarc in the map's own coordinates.
+  "Template": "stage-multi-pak-ingame10.pak",
+  "Maps": [
+    // Sanctuary: the weapon pickups of its NPC layer (map-table record 8 loads it with gompa-multi-pak), as tested live 2026-11-11.
+    { "Level": "gompa-multi-pak", "Package": "gompa-multi-pak-ingame", "Source": "gompa-multi-npc-ingame10.pak",
+      "Points": "Spawners", "ProcessType": "WeaponPickup", "Count": 14, "StartShare": 1.0 },
+    // The Fort: the disc's (pre-update) gameplay layer still has Naughty Dog's 22 online spawners; dlc-patch2's replaced it.
+    { "Level": "the-fort-multi-pak", "Package": "the-fort-multi-pak-ingame", "Source": "the-fort-multi-ingame10.pak", "Points": "OnlineSpawners" },
+    // No spawners or floor objects survive for these: floor points beside the cover corners of each map's gameplay layer.
+    { "Level": "warzone-multi-pak", "Package": "warzone-multi-pak-ingame", "Source": "warzone-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 },
+    { "Level": "shambhala-multi-pak", "Package": "shambhala-multi-pak-ingame", "Source": "shambhala-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 },
+    { "Level": "treasure-multi-pak", "Package": "treasure-multi-pak-ingame", "Source": "treasure-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 },
+    { "Level": "train-wreck-multi-pak", "Package": "train-wreck-multi-pak-ingame", "Source": "train-wreck-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 },
+    { "Level": "ice-cave-multi-pak", "Package": "ice-cave-multi-pak-ingame", "Source": "ice-cave-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 },
+    { "Level": "village-multi-pak", "Package": "village-multi-pak-ingame", "Source": "village-multi-ingame10.pak", "Points": "CoverCorners", "Count": 24 }
+  ]
+}

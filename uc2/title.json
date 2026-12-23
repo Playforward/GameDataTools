@@ -1,0 +1,80 @@
+{
+  "ContentDir": "content",
+  "ContentSources": [
+    {
+      "Archive": "build/main/text1.psarc",
+      "Entries": "^\\d+\\.networking$",
+      "Directory": "build/main/text1"
+    }
+  ],
+  "NetPatch": {
+    "BaseModule": "net.bin",
+    "Downloads": [
+      {
+        "Symbol": "0x5a4731d2",
+        "Stride": 32,
+        "NameField": "0x08",
+        "FlagField": "0x1c",
+        "Directory": "build/main/actor27",
+        "Extension": ".pak",
+        "LocalNames": "build/main/actor27.names"
+      },
+      {
+        "Symbol": "0x3d2405ac",
+        "Stride": 12,
+        "NameField": "0x08",
+        "FlagField": "",
+        "Diff": {
+          "BaseField": "0x04",
+          "BaseExtension": ".pak"
+        },
+        "Directory": "build/main/pak22",
+        "Extension": ""
+      },
+      {
+        "Symbol": "0xa76c8a22",
+        "Stride": 8,
+        "NameField": "0x04",
+        "FlagField": "",
+        "Directory": "build/main/pak22",
+        "Extension": ".pak",
+        "NameSuffix": {
+          "Contains": "ingame",
+          "Append": "10"
+        },
+        "Supply": {
+          "Manifest": "build/main/pak22.packages",
+          "Fields": [
+            "0x00",
+            "0x04"
+          ]
+        }
+      },
+      {
+        "Symbol": "0x0dec97a4",
+        "Stride": 40,
+        "NameField": "0x14",
+        "Fetched": false,
+        "Directory": "build/main/pak22",
+        "Extension": "",
+        "LocalNames": "build/main/pak22.levels",
+        "LocalNamesFrom": "level-ids",
+        "LocalFromLists": [
+          {
+            "Symbol": "0xa76c8a22",
+            "Field": "0x00"
+          }
+        ],
+        "SubstituteEntry": {
+          "ListField": "0x1c",
+          "Stride": 8,
+          "NameField": "0x0",
+          "Fields": {
+            "0x14": "0x0",
+            "0x18": "0x4"
+          }
+        }
+      }
+    ]
+  }
+}
